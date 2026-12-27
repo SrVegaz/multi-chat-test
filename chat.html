@@ -67,17 +67,35 @@
   #abas button { flex: 1; border: 0; padding: 5px; background: none; color: var(--fraco); font-size: 13px; }
   #abas button[aria-pressed="true"] { background: var(--linha); color: var(--texto); }
   #conteudo { flex: 1; min-height: 0; display: flex; position: relative; }
-  #esquerda { flex: 1 1 50%; min-width: 0; display: flex; flex-direction: column; position: relative; }
-  #direita { flex: 1 1 50%; min-width: 0; border-left: 1px solid var(--linha); background: var(--fundo); }
-  #direita iframe { display: block; width: 100%; height: 100%; border: 0; }
-  #direita div { padding: 16px 12px; }
-  #direita div button { margin-top: 10px; border: 0; padding: 6px 12px; background: var(--texto); color: var(--fundo); font-weight: 600; }
-  /* Janela estreita (dock do OBS): os dois lados viram abas. */
-  @media (max-width: 559px) {
-    body.com-yt #abas { display: flex; }
-    body.com-yt #esquerda, body.com-yt #direita { position: absolute; inset: 0; border: 0; }
-    body.com-yt:not(.ver-yt) #direita, body.com-yt.ver-yt #esquerda { visibility: hidden; }
+  #esquerda { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  #direita { flex: 0 0 var(--yt, 45%); min-width: 0; min-height: 0; position: relative; overflow: hidden; background: var(--fundo); }
+  /* O YouTube não aceita estilo de fora: dá só para encolher e recortar as bordas. */
+  #direita iframe {
+    position: absolute; left: 0; top: calc(var(--corta-topo) * var(--zoom) * -1px); border: 0;
+    width: calc(100% / var(--zoom));
+    height: calc(100% / var(--zoom) + (var(--corta-topo) + var(--corta-base)) * 1px);
+    transform: scale(var(--zoom)); transform-origin: 0 0;
   }
+  #direita div { padding: 12px; height: 100%; overflow-y: auto; }
+  #direita div button { margin-top: 10px; border: 0; padding: 6px 12px; background: var(--texto); color: var(--fundo); font-weight: 600; }
+  #divisor { flex: 0 0 9px; background: var(--linha); touch-action: none; position: relative; }
+  #divisor::after { content: ""; position: absolute; inset: 0; margin: auto; background: var(--fraco); }
+  .modo-pilha #conteudo { flex-direction: column; }
+  .modo-pilha #divisor { cursor: row-resize; }
+  .modo-pilha #divisor::after { width: 36px; height: 3px; }
+  .modo-lado #divisor { cursor: col-resize; }
+  .modo-lado #divisor::after { width: 3px; height: 36px; }
+  .arrastando iframe { pointer-events: none; }
+  .arrastando { user-select: none; }
+  .com-yt.modo-abas #abas { display: flex; }
+  .modo-abas #divisor { display: none; }
+  .com-yt.modo-abas #esquerda, .com-yt.modo-abas #direita { position: absolute; inset: 0; }
+  .com-yt.modo-abas:not(.ver-yt) #direita, .com-yt.modo-abas.ver-yt #esquerda { visibility: hidden; }
+  #visual { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--linha); font-size: 13px; }
+  #visual label { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  #visual label span { flex: 0 0 110px; }
+  #visual select { flex: 1; min-width: 0; padding: 4px 6px; font-size: 13px; border: 1px solid var(--fraco); background: var(--fundo); color: var(--texto); }
+  #visual input { flex: 1; min-width: 0; accent-color: var(--texto); }
   #lista { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-color: var(--fraco) transparent; scrollbar-width: thin; }
   .msg { padding: 4px 10px; border-bottom: 1px solid var(--linha); overflow-wrap: anywhere; }
   .msg.apagada { opacity: .4; text-decoration: line-through; }
@@ -121,6 +139,18 @@
   </form>
   <p id="aviso" role="status" hidden></p>
   <ul id="salvos"></ul>
+  <div id="visual" hidden>
+    <label><span>Posição</span>
+      <select id="v-modo">
+        <option value="auto">Automática</option>
+        <option value="pilha">Um em cima do outro</option>
+        <option value="lado">Lado a lado</option>
+        <option value="abas">Abas</option>
+      </select></label>
+    <label><span>Tamanho do YT</span><input id="v-zoom" type="range" min="60" max="130" step="5"></label>
+    <label><span>Cortar topo</span><input id="v-topo" type="range" min="0" max="120" step="2"></label>
+    <label><span>Cortar rodapé</span><input id="v-base" type="range" min="0" max="160" step="2"></label>
+  </div>
 </section>
 <div id="abas">
   <button id="aba-chat" aria-pressed="true">Twitch e Kick</button>
@@ -131,6 +161,7 @@
     <div id="lista"><p id="vazio"></p></div>
     <button id="descer" hidden></button>
   </div>
+  <div id="divisor" role="separator" tabindex="0" aria-label="Divisão entre os chats" hidden></div>
   <div id="direita" hidden></div>
 </div>
 
@@ -613,11 +644,66 @@ LIGAR.youtube = canal => conectar({
   }
 });
 
+const $ = id => document.getElementById(id);
+const CHAVE_SALVA = "chat-canais" + (params.get("painel") ? "-" + params.get("painel") : "");
+
 /* ---------- YouTube ao lado, sem misturar ---------- */
 function acharLive(texto) {
   if (/^[\w-]{11}$/.test(texto)) return texto;
   return /(?:[?&]v=|youtu\.be\/|\/(?:live|embed|shorts|video)\/)([\w-]{11})(?![\w-])/.exec(texto)?.[1];
 }
+
+const CHAVE_VISUAL = CHAVE_SALVA + "-visual";
+const visual = { modo: "auto", zoom: 85, topo: 48, base: 0, pilha: 45, lado: 45 };
+try { Object.assign(visual, JSON.parse(localStorage.getItem(CHAVE_VISUAL))); } catch {}
+
+const modoAtual = () => visual.modo !== "auto" ? visual.modo : innerWidth < 560 ? "pilha" : "lado";
+function aplicarVisual() {
+  const modo = modoAtual(), corpo = document.body;
+  for (const m of ["pilha", "lado", "abas"]) corpo.classList.toggle("modo-" + m, m === modo);
+  corpo.style.setProperty("--yt", (visual[modo] || 45) + "%");
+  corpo.style.setProperty("--zoom", visual.zoom / 100);
+  corpo.style.setProperty("--corta-topo", visual.topo);
+  corpo.style.setProperty("--corta-base", visual.base);
+  if (seguindo) irAoFim();
+}
+function salvarVisual() {
+  try { localStorage.setItem(CHAVE_VISUAL, JSON.stringify(visual)); } catch {}
+}
+for (const nome of ["modo", "zoom", "topo", "base"]) {
+  const campo = $("v-" + nome);
+  campo.value = visual[nome];
+  campo.oninput = () => {
+    visual[nome] = nome === "modo" ? campo.value : +campo.value;
+    aplicarVisual();
+    salvarVisual();
+  };
+}
+window.addEventListener("resize", aplicarVisual);
+
+/* Divisória: arrastar, ou setas do teclado. Os dois lados ficam com no mínimo 15%. */
+function dividir(porcento) {
+  visual[modoAtual()] = Math.round(Math.min(85, Math.max(15, porcento)) * 10) / 10;
+  aplicarVisual();
+}
+$("divisor").onpointerdown = e => {
+  e.preventDefault();
+  $("divisor").setPointerCapture(e.pointerId);
+  document.body.classList.add("arrastando");
+};
+$("divisor").onpointermove = e => {
+  if (!document.body.classList.contains("arrastando")) return;
+  const q = $("conteudo").getBoundingClientRect();
+  dividir(modoAtual() === "pilha" ? (q.bottom - e.clientY) / q.height * 100 : (q.right - e.clientX) / q.width * 100);
+};
+$("divisor").onlostpointercapture = () => { document.body.classList.remove("arrastando"); salvarVisual(); };
+$("divisor").onkeydown = e => {
+  const passo = { ArrowUp: 3, ArrowLeft: 3, ArrowDown: -3, ArrowRight: -3 }[e.key];
+  if (!passo) return;
+  e.preventDefault();
+  dividir(visual[modoAtual()] + passo);
+  salvarVisual();
+};
 
 function verAba(yt) {
   document.body.classList.toggle("ver-yt", yt);
@@ -641,21 +727,20 @@ LIGAR.ytlive = canal => {
     aviso.append("O YouTube só deixa mostrar o chat aqui quando esta página está num site, não aberta do PC. ", document.createElement("br"), botao);
     lado.replaceChildren(aviso);
   }
-  lado.hidden = false;
+  lado.hidden = $("divisor").hidden = $("visual").hidden = false;
+  aplicarVisual();
   document.body.classList.add("com-yt");
   return () => {
     lado.replaceChildren();
-    lado.hidden = true;
+    lado.hidden = $("divisor").hidden = $("visual").hidden = true;
     document.body.classList.remove("com-yt");
     verAba(false);
   };
 };
 
 /* ---------- lista de canais ---------- */
-const $ = id => document.getElementById(id);
 const chave = c => c.plat + ":" + c.id;
 const SB_PADRAO = "127.0.0.1:8080";
-const CHAVE_SALVA = "chat-canais" + (params.get("painel") ? "-" + params.get("painel") : "");
 const canais = [];           // { plat, id, nome }
 const desligar = new Map();  // chave -> função que encerra a conexão
 const fixos = ["twitch", "kick", "youtube"].some(p => params.get(p));
