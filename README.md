@@ -52,7 +52,6 @@ Para usar as duas juntas: `?painel=2&tamanho=18`
 
 ## Se algo não funcionar
 
-- **Continua na versão antiga:** coloque `?v=2` no fim do link e aumente o número a cada atualização. A versão aparece no fim do painel **Canais**.
 - **O YouTube não aparece na página:** use o link do site. Com o arquivo aberto direto do PC, ele só abre em outra janela.
 - **O Kick parou:** a conexão com o Kick não é oficial e pode quebrar quando eles mudam algo. Se a barra do topo avisar que a chave mudou, o arquivo precisa ser atualizado.
 
